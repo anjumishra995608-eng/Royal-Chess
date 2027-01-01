@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Royal Chess</title>
+<link rel="manifest" href="manifest.json">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.12.1/chess.min.js" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+<style>
+  :root { --sq-l:#f3efe6; --sq-d:#d95326; --txt:#ffffff; --muted:#c7d2fe; }
+  * { box-sizing:border-box; margin:0; padding:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; -webkit-tap-highlight-color:transparent; }
+  body { background:linear-gradient(165deg,#8b1648 0%,#441763 45%,#0f2268 100%); color:var(--txt); min-height:100vh; display:flex; justify-content:center; transition:background .25s ease; }
+  body.in-game { background:linear-gradient(180deg,#0b2471 0%,#153bb5 100%); }
+  .app { width:100%; max-width:440px; min-height:100vh; padding:12px 12px 72px; display:flex; flex-direction:column; position:relative; }
+  .hidden { display:none !important; }
+  .row { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .col { display:flex; flex-direction:column; gap:9px; }
+  .muted { color:var(--muted); font-size:11px; }
+  .card { background:linear-gradient(180deg,rgba(25,38,105,.92) 0%,rgba(13,22,68,.95) 100%); border:1.5px solid rgba(147,197,253,.28); border-radius:15px; padding:12px; box-shadow:0 8px 20px rgba(0,0,0,.4); }
+  .btn { background:linear-gradient(180deg,#fde047 0%,#f59e0b 100%); color:#291500; border:none; padding:10px 14px; border-radius:11px; font-weight:900; font-size:13px; cursor:pointer; box-shadow:0 4px 0 #b45309,0 6px 14px rgba(0,0,0,.35); transition:transform .1s; }
+  .btn:active { transform:translateY(2px); box-shadow:0 2px 0 #b45309; }
+  .btn.blue { background:linear-gradient(180deg,#38bdf8 0%,#2563eb 100%); color:#fff; box-shadow:0 4px 0 #1e40af,0 6px 14px rgba(0,0,0,.35); }
+  .btn.coral { background:linear-gradient(180deg,#fb7185 0%,#ea580c 100%); color:#fff; box-shadow:0 4px 0 #9a3412,0 6px 14px rgba(0,0,0,.35); }
+  .btn.emerald { background:linear-gradient(180deg,#34d399 0%,#059669 100%); color:#fff; box-shadow:0 4px 0 #065f46,0 6px 14px rgba(0,0,0,.35); }
+  .btn.sm { padding:6px 10px; font-size:11px; border-radius:8px; box-shadow:0 2px 0 rgba(0,0,0,.45); }
+  input { width:100%; background:rgba(8,14,44,.8); border:1.5px solid #3b82f6; color:#fff; padding:10px 12px; border-radius:10px; font-size:13px; outline:none; }
+  input:focus { border-color:#fde047; }
+
+  /* TOP BAR & GLOSSY PILLS */
+  .topbar { display:flex; align-items:center; justify-content:space-between; gap:5px; margin-bottom:10px; }
+  .av-wrap { position:relative; display:flex; align-items:center; gap:7px; }
+  .avatar { width:38px; height:38px; border-radius:11px; background:linear-gradient(135deg,#3b82f6,#1d4ed8); display:flex; align-items:center; justify-content:center; font-weight:900; font-size:15px; flex-shrink:0; color:#fff; }
+  .frame-none { border:2px solid #93c5fd; }
+  .frame-silver { border:2.5px solid #38bdf8; box-shadow:0 0 10px rgba(56,189,248,.65); }
+  .frame-crown { border:2.5px solid #facc15; box-shadow:0 0 14px rgba(250,204,21,.75); }
+  .lvl-badge { position:absolute; left:24px; bottom:-4px; background:linear-gradient(180deg,#fde047,#eab308); color:#3b1e00; font-size:10px; font-weight:900; padding:1px 5px; border-radius:6px; border:1px solid #713f12; }
+  .icon-btn { width:30px; height:30px; border-radius:9px; background:rgba(15,28,84,.85); border:1px solid rgba(147,197,253,.35); color:#fff; display:flex; align-items:center; justify-content:center; cursor:pointer; font-size:13px; }
+  .gloss-pill { background:linear-gradient(180deg,#1e3a8a 0%,#0f1e54 100%); border:1.5px solid #60a5fa; border-radius:20px; padding:4px 6px 4px 8px; display:flex; align-items:center; gap:4px; font-size:12px; font-weight:800; box-shadow:inset 0 1px 0 rgba(255,255,255,.25); }
+  .plus-dot { width:16px; height:16px; border-radius:50%; background:linear-gradient(180deg,#4ade80,#16a34a); color:#fff; font-size:12px; font-weight:900; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; }
+
+  /* CHESS CLASH LOBBY ELEMENTS */
+  .top-cards { display:grid; grid-template-columns:repeat(3,1fr); gap:7px; margin-bottom:10px; }
+  .mini-card { background:linear-gradient(180deg,#312e81 0%,#1e1b4b 100%); border:1.5px solid #6366f1; border-radius:12px; padding:8px 5px; text-align:center; cursor:pointer; display:flex; flex-direction:column; gap:3px; box-shadow:0 4px 0 #151238; }
+  .mini-card strong { font-size:11px; }
+  .mini-tag { font-size:10px; color:#2b1500; background:linear-gradient(180deg,#fde047,#f59e0b); border-radius:6px; padding:2px 6px; font-weight:900; margin:2px auto 0; }
+  .pass-bar { background:linear-gradient(180deg,#2b1c54,#17133a); border:1.5px solid #eab308; border-radius:12px; padding:8px 11px; margin-bottom:10px; }
+  .progress-track { height:9px; background:#090d26; border:1px solid #4c1d95; border-radius:8px; overflow:hidden; margin-top:5px; }
+  .progress-fill { height:100%; background:linear-gradient(90deg,#f59e0b,#fde047); width:0%; transition:width .3s ease; }
+
+  .clash-btn { width:100%; padding:13px 15px; border-radius:15px; display:flex; align-items:center; justify-content:space-between; cursor:pointer; margin-bottom:10px; border:none; text-align:left; transition:transform .1s; }
+  .clash-btn:active { transform:translateY(2px); }
+  .clash-btn.gold { background:linear-gradient(180deg,#fef08a 0%,#f59e0b 100%); color:#381a00; box-shadow:0 5px 0 #b45309,0 10px 20px rgba(0,0,0,.45); }
+  .clash-btn.blue { background:linear-gradient(180deg,#38bdf8 0%,#1d4ed8 100%); color:#fff; box-shadow:0 5px 0 #1e3a8a,0 10px 20px rgba(0,0,0,.45); }
+  .clash-3d-icon { font-size:30px; filter:drop-shadow(0 3px 3px rgba(0,0,0,.4)); letter-spacing:-4px; }
+  .sub-grid { display:grid; grid-template-columns:1fr 1fr; gap:9px; margin-bottom:11px; }
+  .chests { display:grid; grid-template-columns:repeat(4,1fr); gap:7px; margin-top:4px; }
+  .chest-slot { background:linear-gradient(180deg,#1e3a8a,#111d4a); border:1.5px solid #3b82f6; border-radius:11px; padding:8px 4px; text-align:center; cursor:pointer; font-size:11px; }
+  .chest-slot.ready { border-color:#fde047; background:linear-gradient(180deg,#b45309,#78350f); box-shadow:0 0 12px rgba(250,204,21,.4); }
+  .chest-slot.purple { border-color:#c084fc; background:linear-gradient(180deg,#6b21a8,#3b0764); }
+
+  .bnav { position:fixed; bottom:0; left:50%; transform:translateX(-50%); width:100%; max-width:440px; height:60px; background:linear-gradient(180deg,#172554,#091233); border-top:1.5px solid #3b82f6; display:grid; grid-template-columns:repeat(5,1fr); z-index:30; }
+  .nav-it { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; font-size:10px; color:#93c5fd; cursor:pointer; border:none; background:none; }
+  .nav-it.active { color:#fde047; font-weight:800; }
+  .nav-it span:first-child { font-size:18px; }
+
+  /* 100% LOCKED 8x8 TERRACOTTA & CREAM BOARD + MOBILE TOUCH */
+  .board-wrap { width:100%; padding:7px; background:linear-gradient(180deg,#1e40af,#0a194e); border:2.5px solid #60a5fa; border-radius:14px; margin:8px 0; box-shadow:0 12px 28px rgba(0,0,0,.55); }
+  .board-wrap.theme-clash { --sq-l:#f3efe6; --sq-d:#d95326; }
+  .board-wrap.theme-emerald { --sq-l:#ecfdf5; --sq-d:#059669; }
+  .board-wrap.theme-sapphire { --sq-l:#eff6ff; --sq-d:#1d4ed8; }
+  .board { display:grid; width:100%; aspect-ratio:1/1; grid-template-columns:repeat(8,1fr); grid-template-rows:repeat(8,1fr); border-radius:7px; overflow:hidden; border:2px solid #091540; touch-action:manipulation; }
+  .sq { position:relative; width:100%; height:100%; min-width:0; min-height:0; aspect-ratio:1/1; display:flex; align-items:center; justify-content:center; cursor:pointer; user-select:none; overflow:hidden; transition:background-color .14s ease, box-shadow .14s ease; }
+  .sq.light { background:var(--sq-l); }
+  .sq.dark { background:var(--sq-d); }
+  .sq.last { box-shadow:inset 0 0 0 3px #fde047; background-image:linear-gradient(rgba(250,204,21,.45),rgba(250,204,21,.45)); }
+  .sq.sel { box-shadow:inset 0 0 0 3.5px #38bdf8; background-image:linear-gradient(rgba(56,189,248,.42),rgba(56,189,248,.42)); }
+  .sq.best-hint { box-shadow:inset 0 0 0 3.5px #22c55e, 0 0 12px rgba(34,197,94,.7); }
+  .sq.hint::after { content:""; position:absolute; width:28%; height:28%; border-radius:50%; background:#22c55e; border:2px solid #052e16; box-shadow:0 0 7px rgba(34,197,94,.8); pointer-events:none !important; }
+  .sq.capture::after { content:""; position:absolute; inset:8%; border-radius:50%; border:3.5px solid #22c55e; box-shadow:0 0 8px rgba(34,197,94,.8); pointer-events:none !important; }
+  .piece { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:clamp(24px,7vw,36px); line-height:1; pointer-events:none !important; transition:transform .16s cubic-bezier(.22,1,.36,1); }
+  .piece * { pointer-events:none !important; }
+  .piece.glide { animation:glide .18s cubic-bezier(.22,1,.36,1); }
+  @keyframes glide { from { transform:translate(var(--gx,0),var(--gy,0)) scale(1.08); } to { transform:translate(0,0) scale(1); } }
+  .sq.sel .piece { transform:scale(1.12) translateY(-1px); }
+  .piece-w { color:#ffffff; text-shadow:0 1px 0 #cbd5e1,0 2px 0 #64748b,0 3px 4px rgba(0,0,0,.75); filter:drop-shadow(0 2px 2px rgba(0,0,0,.45)); }
+  .piece-b { color:#1e1b2e; text-shadow:0 1px 0 #475569,0 0 1.5px rgba(255,255,255,.55),0 3px 4px rgba(0,0,0,.6); }
+  .caps-row { display:flex; gap:1px; font-size:13px; min-height:16px; flex-wrap:wrap; align-items:center; }
+
+  .tabs { display:flex; gap:6px; margin-bottom:10px; }
+  .tab { flex:1; padding:8px; background:rgba(15,28,84,.85); border:1px solid #3b82f6; color:#bfdbfe; border-radius:8px; cursor:pointer; font-weight:700; font-size:12px; text-align:center; }
+  .tab.active { background:linear-gradient(180deg,#fde047,#f59e0b); color:#291500; border-color:#fde047; }
+  .list-item { display:flex; justify-content:space-between; align-items:center; padding:10px 0; border-bottom:1px solid rgba(147,197,253,.2); font-size:13px; }
+  .list-item:last-child { border-bottom:none; }
+  .modal-bg { position:fixed; inset:0; background:rgba(5,10,35,.82); display:flex; align-items:center; justify-content:center; padding:18px; z-index:50; }
+  .modal { background:linear-gradient(180deg,#1e3a8a,#0f172a); border:2px solid #60a5fa; border-radius:16px; padding:18px; width:100%; max-width:340px; }
+  .toast { position:fixed; bottom:70px; left:50%; transform:translateX(-50%); background:linear-gradient(180deg,#fde047,#f59e0b); color:#291500; padding:8px 16px; border-radius:20px; font-weight:900; font-size:12px; z-index:99; box-shadow:0 6px 20px rgba(0,0,0,.5); }
+  .spinner { width:26px; height:26px; border:3px solid rgba(255,255,255,.25); border-top-color:#fde047; border-radius:50%; animation:spin .8s linear infinite; margin:4px auto; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- LOGIN -->
+  <div id="view-login" class="col" style="margin:auto 0;">
+    <div style="text-align:center; margin-bottom:10px;">
+      <div style="font-size:50px; filter:drop-shadow(0 4px 12px rgba(250,204,21,.5));">♔</div>
+      <h1 style="letter-spacing:1px; color:#fde047;">ROYAL CHESS</h1>
+      <p class="muted">Chess Clash Edition &bull; Live Multiplayer</p>
+    </div>
+    <div class="card col">
+      <button class="btn" onclick="login('Guest')">Play as Guest</button>
+      <button class="btn blue" onclick="login('Google')">Continue with Google</button>
+      <div style="border-top:1px solid rgba(147,197,253,.2); margin:2px 0;"></div>
+      <label class="muted">Mobile Number (OTP)</label>
+      <div class="row"><input id="inp-phone" type="tel" placeholder="+91 98765 43210"><button class="btn emerald sm" onclick="sendOtp()">OTP</button></div>
+      <div id="otp-box" class="row hidden"><input id="inp-otp" type="number" placeholder="4-digit OTP"><button class="btn emerald sm" onclick="verifyOtp()">Verify</button></div>
+    </div>
+  </div>
+
+  <!-- MAIN SHELL -->
+  <div id="main-shell" class="hidden">
+    <!-- LOBBY -->
+    <div id="view-home">
+      <div class="topbar">
+        <div class="av-wrap">
+          <div id="ui-avatar" class="avatar frame-none">R</div>
+          <span id="ui-lvl" class="lvl-badge">27</span>
+          <div>
+            <div class="row" style="justify-content:flex-start; gap:4px;">
+              <strong id="ui-name" style="font-size:13px;">Player</strong>
+              <span id="ui-badge" class="lvl-badge hidden" style="position:static;">GM</span>
+            </div>
+            <div class="muted" id="ui-sub">🏆 20</div>
+          </div>
+        </div>
+        <div class="row" style="gap:5px;">
+          <button id="btn-audio" class="icon-btn" onclick="toggleAudio()" title="Sound Toggle">🔊</button>
+          <button class="icon-btn" onclick="openAdminPrompt()" title="Admin (PIN 1234)">⚙️</button>
+          <div class="gloss-pill">💎<span id="ui-gems">0</span><span class="plus-dot" onclick="showView('store')">+</span></div>
+          <div class="gloss-pill">🪙<span id="ui-coins">500</span><span class="plus-dot" onclick="claimDaily()">+</span></div>
+        </div>
+      </div>
+
+      <div class="top-cards">
+        <div class="mini-card" onclick="claimDaily()"><span>🎁</span><strong>Free Rewards</strong><span class="mini-tag" id="lbl-daily">Collect Now!</span></div>
+        <div class="mini-card" onclick="openLuckyBox()"><span>🎲</span><strong>Lucky Box</strong><span class="mini-tag" id="lbl-lucky">Ready</span></div>
+        <div class="mini-card" onclick="showView('ranks')"><span>🏆</span><strong>Leaderboards</strong><span class="mini-tag">View Top</span></div>
+      </div>
+
+      <div class="pass-bar">
+        <div class="row"><strong style="font-size:12px; color:#fde047;">CHESS PASS &bull; <span id="ui-pass">0</span>/30</strong><span class="lvl-badge" style="position:static;" id="ui-pass-lvl">LVL 27</span></div>
+        <div class="progress-track"><div id="ui-pass-fill" class="progress-fill"></div></div>
+      </div>
+
+      <button class="clash-btn gold" onclick="startOnline()">
+        <div><div style="font-size:16px;font-weight:900;">Classic Chess</div><div style="font-size:11px;opacity:.85;font-weight:800;">Online Match &bull; Auto-Match</div></div>
+        <div class="clash-3d-icon">♔♜</div>
+      </button>
+
+      <button class="clash-btn blue" onclick="startGame('local')">
+        <div><div style="font-size:16px;font-weight:900;">Quick Chess</div><div style="font-size:11px;color:#dbeafe;font-weight:700;">2P Local &bull; Same Mobile</div></div>
+        <div class="clash-3d-icon">♞</div>
+      </button>
+
+      <div class="sub-grid">
+        <button class="btn coral" onclick="startGame('ai')">🤖 VS. Computer</button>
+        <button class="btn emerald" onclick="showView('store')">🛍️ Royal Store</button>
+      </div>
+
+      <div class="muted" style="font-weight:800;margin-bottom:4px;color:#fde047;">CHEST SLOTS</div>
+      <div class="chests">
+        <div id="chest-0" class="chest-slot ready" onclick="openChest()"><div>🧰</div><strong>Ready</strong><div class="muted" style="color:#fde047;">Open</div></div>
+        <div class="chest-slot" onclick="toast('Chest unlocks in 03h')"><div>🔒</div><strong>Silver</strong><div class="muted">03h</div></div>
+        <div class="chest-slot" onclick="toast('Chest unlocks in 03h')"><div>🔒</div><strong>Silver</strong><div class="muted">03h</div></div>
+        <div class="chest-slot purple" onclick="toast('Chest unlocks in 08h')"><div>👑</div><strong>Royal</strong><div class="muted">08h</div></div>
+      </div>
+    </div>
+
+    <!-- GAMEPLAY -->
+    <div id="view-game" class="hidden">
+      <div class="row" style="margin-bottom:6px;">
+        <div class="row" style="gap:6px;"><button class="btn blue sm" onclick="exitGame()">☰ Menu</button><div id="opp-caps" class="caps-row"></div></div>
+        <div class="card row" style="padding:5px 9px; margin:0; border-radius:10px; gap:7px;">
+          <div style="text-align:right;"><strong id="opp-name-lbl" style="font-size:12px;">AI Bot</strong><div id="turn-lbl" class="muted">White's Turn</div></div>
+          <div id="opp-av" class="avatar frame-none" style="width:30px;height:30px;font-size:12px;">🤖</div>
+        </div>
+      </div>
+
+      <div id="board-wrap" class="board-wrap theme-clash"><div id="board" class="board"></div></div>
+
+      <div class="row" style="margin-top:6px;">
+        <div class="row" style="gap:7px;">
+          <div id="play-av" class="avatar frame-none" style="width:34px;height:34px;font-size:13px;">R</div>
+          <div>
+            <div class="row" style="justify-content:flex-start;gap:5px;"><strong id="play-name-lbl" style="font-size:13px;">Player</strong><span id="check-lbl" class="lvl-badge hidden" style="position:static;">CHECK!</span></div>
+            <div id="my-caps" class="caps-row"></div>
+          </div>
+        </div>
+        <div class="row" style="gap:6px;">
+          <button id="btn-game-action" class="btn coral sm" onclick="handleGameAction()">↻</button>
+          <button class="btn emerald sm" onclick="showBestHint()">💡 Hint</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- STORE -->
+    <div id="view-store" class="hidden">
+      <div class="row" style="margin-bottom:10px;"><button class="btn blue sm" onclick="showView('home')">← Back</button><h3>Royal Store</h3><span></span></div>
+      <div class="tabs"><div class="tab active" onclick="renderStore('theme',this)">Boards</div><div class="tab" onclick="renderStore('frame',this)">Frames</div><div class="tab" onclick="renderStore('badge',this)">Badges</div></div>
+      <div id="store-list" class="card"></div>
+    </div>
+
+    <!-- LEADERBOARD & TROPHIES -->
+    <div id="view-ranks" class="hidden">
+      <div class="row" style="margin-bottom:10px;"><button class="btn blue sm" onclick="showView('home')">← Back</button><h3>Ranks & Trophies</h3><span></span></div>
+      <div class="tabs"><div class="tab active" onclick="toggleRankTab('lb',this)">Leaderboard</div><div class="tab" onclick="toggleRankTab('tr',this)">Trophies</div></div>
+      <div id="ranks-list" class="card"></div>
+    </div>
+
+    <!-- ADMIN -->
+    <div id="view-admin" class="hidden">
+      <div class="row" style="margin-bottom:10px;"><button class="btn blue sm" onclick="showView('home')">← Back</button><h3>Admin Panel</h3><span></span></div>
+      <div class="card col">
+        <div class="row"><button class="btn sm" style="flex:1" onclick="adminGrant(500,0)">+500 🪙 Coins</button><button class="btn blue sm" style="flex:1" onclick="adminGrant(0,50)">+50 💎 Gems</button></div>
+        <div class="row"><button class="btn emerald sm" style="flex:1" onclick="adminGrant(0,0,50)">+50 🏆 Trophies</button><button class="btn coral sm" style="flex:1" onclick="adminUnlockAll()">Unlock Store</button></div>
+        <button class="btn blue sm" onclick="adminReset()">Reset All Data</button>
+        <button class="btn coral sm" onclick="logout()">Sign Out</button>
+      </div>
+    </div>
+
+    <!-- 5-ICON BOTTOM NAV -->
+    <nav id="bnav" class="bnav">
+      <button class="nav-it active" onclick="navTo('home',this)"><span>🏠</span><span>Lobby</span></button>
+      <button class="nav-it" onclick="navTo('store',this)"><span>🛍️</span><span>Store</span></button>
+      <button class="nav-it" onclick="startOnline()"><span>⚔️</span><span>Play</span></button>
+      <button class="nav-it" onclick="navTo('ranks',this)"><span>🏆</span><span>Ranks</span></button>
+      <button class="nav-it" onclick="openAdminPrompt()"><span>👤</span><span>Admin</span></button>
+    </nav>
+  </div>
+</div>
+
+<div id="modal-bg" class="modal-bg hidden"><div id="modal-body" class="modal col"></div></div>
+<div id="toast" class="toast hidden"></div>
+
+<script>
+const STORE = [
+  { id:'theme-clash', type:'theme', name:'Terracotta Classic', price:0, curr:'coins', desc:'Cream White & Terracotta' },
+  { id:'theme-emerald', type:'theme', name:'Royal Emerald', price:300, curr:'coins', desc:'Mint Cream & Emerald' },
+  { id:'theme-sapphire', type:'theme', name:'Sapphire Clash', price:40, curr:'gems', desc:'Ice White & Royal Blue' },
+  { id:'frame-none', type:'frame', name:'Standard Steel', price:0, curr:'coins', desc:'Clean blue border' },
+  { id:'frame-silver', type:'frame', name:'Cyan Halo', price:250, curr:'coins', desc:'Bright cyan glow' },
+  { id:'frame-crown', type:'frame', name:'Imperial Gold', price:60, curr:'gems', desc:'Royal gold aura' },
+  { id:'badge-none', type:'badge', name:'No Badge', price:0, curr:'coins', desc:'Minimal profile' },
+  { id:'badge-gm', type:'badge', name:'GM', price:400, curr:'coins', desc:'Grandmaster tag' },
+  { id:'badge-royal', type:'badge', name:'ROYAL', price:50, curr:'gems', desc:'VIP Monarch tag' }
+];
+const TROPHIES = [
+  { name:'First Victory', desc:'Win your first match', req:s=>s.wins>=1 },
+  { name:'High Roller', desc:'Hold 1,000+ Coins', req:s=>s.coins>=1000 },
+  { name:'Collector', desc:'Own 5+ Store items', req:s=>s.owned.length>=5 },
+  { name:'Grandmaster', desc:'Earn 100+ Trophies', req:s=>s.trophies>=100 }
+];
+const defState = () => ({ loggedIn:false, name:'GrandMaster', coins:500, gems:0, level:27, pass:0, trophies:20, wins:0, owned:['theme-clash','frame-none','badge-none'], eqTheme:'theme-clash', eqFrame:'frame-none', eqBadge:'badge-none', lastDaily:'', luckyReady:true, chestReady:true, muted:false });
+let S = JSON.parse(localStorage.getItem('royalChessClashV2') || 'null') || defState();
+const save = () => localStorage.setItem('royalChessClashV2', JSON.stringify(S));
+const $ = id => document.getElementById(id);
+
+// === REAL STUDIO WOODEN SOUNDS (LICHESS MP3 + WEB AUDIO THUD FALLBACK, NO MUSIC) ===
+const SFX = {
+  move: 'https://lichess1.org/assets/sound/standard/Move.mp3',
+  capture: 'https://lichess1.org/assets/sound/standard/Capture.mp3',
+  check: 'https://lichess1.org/assets/sound/standard/Check.mp3',
+  win: 'https://lichess1.org/assets/sound/standard/Victory.mp3'
+};
+const sfxPool = {}; Object.keys(SFX).forEach(k => { const a = new Audio(SFX[k]); a.preload = 'auto'; sfxPool[k] = a; });
+let actx = null, noiseBuf = null;
+function woodFallback(type) {
+  const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+  if (!actx) { actx = new AC(); noiseBuf = actx.createBuffer(1, actx.sampleRate * 0.08, actx.sampleRate); const d = noiseBuf.getChannelData(0); for (let i=0;i<d.length;i++) d[i]=Math.random()*2-1; }
+  if (actx.state==='suspended') actx.resume().catch(()=>{});
+  const t = actx.currentTime, dur = type==='capture'?0.075:0.055;
+  const o = actx.createOscillator(), og = actx.createGain();
+  o.type='sine'; o.frequency.setValueAtTime(type==='capture'?185:150, t); o.frequency.exponentialRampToValueAtTime(48, t+dur);
+  og.gain.setValueAtTime(type==='capture'?0.4:0.3, t); og.gain.exponentialRampToValueAtTime(0.0001, t+dur);
+  o.connect(og); og.connect(actx.destination); o.start(t); o.stop(t+dur+0.01);
+  const s = actx.createBufferSource(), fl = actx.createBiquadFilter(), ng = actx.createGain();
+  s.buffer=noiseBuf; fl.type='lowpass'; fl.frequency.value=type==='capture'?850:580;
+  ng.gain.setValueAtTime(0.28, t); ng.gain.exponentialRampToValueAtTime(0.0001, t+dur*0.7);
+  s.connect(fl); fl.connect(ng); ng.connect(actx.destination); s.start(t); s.stop(t+dur);
+}
+function playSfx(type) {
+  if (S.muted) return;
+  const base = sfxPool[type];
+  if (base) { try { const a = base.cloneNode(); a.volume = 0.85; const p = a.play(); if (p?.catch) p.catch(()=>woodFallback(type)); return; } catch {} }
+  woodFallback(type);
+}
+function toggleAudio() { S.muted=!S.muted; save(); $('btn-audio').textContent=S.muted?'🔇':'🔊'; toast(S.muted?'Sound Muted':'Sound On'); if(!S.muted) playSfx('move'); }
+
+// === UI, AUTH, LOBBY, STORE, RANKS, ADMIN ===
+function toast(m) { const t=$('toast'); t.textContent=m; t.classList.remove('hidden'); clearTimeout(t._t); t._t=setTimeout(()=>t.classList.add('hidden'),2200); }
+function showModal(h) { $('modal-body').innerHTML=h; $('modal-bg').classList.remove('hidden'); }
+function closeModal() { $('modal-bg').classList.add('hidden'); }
+function login(m) { S.loggedIn=true; S.name=m==='Google'?'Alex Mercer':m==='OTP'?'Mobile King':'Guest_'+Math.floor(100+Math.random()*899); save(); initApp(); }
+function sendOtp() { if($('inp-phone').value.trim().length<6) return toast('Enter valid number'); $('otp-box').classList.remove('hidden'); toast('OTP sent (use any 4 digits)'); }
+function verifyOtp() { if($('inp-otp').value.trim().length<4) return toast('Enter 4-digit OTP'); login('OTP'); }
+function logout() { cleanupOnline(); S.loggedIn=false; save(); initApp(); }
+function initApp() { $('view-login').classList.toggle('hidden',S.loggedIn); $('main-shell').classList.toggle('hidden',!S.loggedIn); if(S.loggedIn){ syncUI(); showView('home'); } }
+
+function syncUI() {
+  $('ui-name').textContent=S.name; $('ui-avatar').textContent=S.name[0].toUpperCase(); $('ui-avatar').className='avatar '+S.eqFrame;
+  $('ui-lvl').textContent=S.level; $('ui-pass-lvl').textContent='LVL '+S.level;
+  $('ui-pass').textContent=S.pass; $('ui-pass-fill').style.width=(S.pass/30*100)+'%';
+  const b=STORE.find(x=>x.id===S.eqBadge); $('ui-badge').textContent=b&&b.id!=='badge-none'?b.name:''; $('ui-badge').classList.toggle('hidden',!b||b.id==='badge-none');
+  $('ui-sub').textContent=`🏆 ${S.trophies}`; $('ui-gems').textContent=S.gems; $('ui-coins').textContent=S.coins;
+  $('btn-audio').textContent=S.muted?'🔇':'🔊'; $('board-wrap').className='board-wrap '+S.eqTheme;
+  $('lbl-daily').textContent=S.lastDaily===new Date().toDateString()?'Collected':'Collect Now!';
+  $('lbl-lucky').textContent=S.luckyReady?'Ready':'Opened';
+  $('chest-0').classList.toggle('ready', S.chestReady);
+  $('chest-0').innerHTML=S.chestReady?'<div>🧰</div><strong>Ready</strong><div class="muted" style="color:#fde047;">Open</div>':'<div>🔒</div><strong>Opened</strong><div class="muted">03h</div>';
+}
+function showView(v) {
+  ['home','game','store','ranks','admin'].forEach(k=>$('view-'+k).classList.add('hidden')); $('view-'+v).classList.remove('hidden');
+  document.body.classList.toggle('in-game', v==='game');
+  $('bnav').classList.toggle('hidden', v==='game');
+  if(v==='store') renderStore('theme',document.querySelector('#view-store .tab'));
+  if(v==='ranks') toggleRankTab('lb',document.querySelector('#view-ranks .tab'));
+}
+function navTo(v, el) { document.querySelectorAll('.nav-it').forEach(n=>n.classList.remove('active')); if(el)el.classList.add('active'); showView(v); }
+function claimDaily() { const d=new Date().toDateString(); if(S.lastDaily===d) return toast('Daily reward already collected!'); S.lastDaily=d; S.coins+=100; save(); syncUI(); playSfx('win'); toast('+100 🪙 Collected!'); }
+function openLuckyBox() { if(!S.luckyReady) return toast('Lucky Box already opened!'); S.luckyReady=false; const g=5+Math.floor(Math.random()*6), c=50+Math.floor(Math.random()*100); S.gems+=g; S.coins+=c; save(); syncUI(); playSfx('win'); toast(`Lucky Box: +${c} 🪙 & +${g} 💎!`); }
+function openChest() { if(!S.chestReady) return toast('Chest on 03h cooldown!'); S.chestReady=false; S.coins+=75; S.gems+=3; save(); syncUI(); playSfx('win'); toast('Chest Opened: +75 🪙 & +3 💎!'); }
+
+function renderStore(type, el) {
+  if(el){ document.querySelectorAll('#view-store .tab').forEach(t=>t.classList.remove('active')); el.classList.add('active'); }
+  $('store-list').innerHTML = STORE.filter(x=>x.type===type).map(it => {
+    const owned=S.owned.includes(it.id), eq=S['eq'+type[0].toUpperCase()+type.slice(1)]===it.id;
+    const btn = eq ? `<button class="btn blue sm" disabled>Equipped</button>` : owned ? `<button class="btn emerald sm" onclick="equipItem('${it.id}','${type}')">Equip</button>` : `<button class="btn sm" onclick="buyItem('${it.id}')">${it.price} ${it.curr==='gems'?'💎':'🪙'}</button>`;
+    return `<div class="list-item"><div><strong>${it.name}</strong><div class="muted">${it.desc}</div></div>${btn}</div>`;
+  }).join('');
+}
+function buyItem(id) { const it=STORE.find(x=>x.id===id); if(S[it.curr]<it.price) return toast(`Not enough ${it.curr}!`); S[it.curr]-=it.price; S.owned.push(id); equipItem(id,it.type); playSfx('win'); toast(`Bought ${it.name}!`); }
+function equipItem(id, type) { S['eq'+type[0].toUpperCase()+type.slice(1)]=id; save(); syncUI(); renderStore(type); playSfx('move'); }
+function toggleRankTab(m, el) {
+  if(el){ document.querySelectorAll('#view-ranks .tab').forEach(t=>t.classList.remove('active')); el.classList.add('active'); }
+  if(m==='lb') {
+    const arr=[{name:'Magnus_Royal',trophies:420},{name:'CrimsonQueen',trophies:310},{name:'TerracottaGM',trophies:185},{name:S.name+' (You)',trophies:S.trophies}].sort((a,b)=>b.trophies-a.trophies);
+    $('ranks-list').innerHTML = arr.map((p,i)=>`<div class="list-item"><span><strong>#${i+1}</strong> ${p.name}</span><span>${p.trophies} 🏆</span></div>`).join('');
+  } else $('ranks-list').innerHTML = TROPHIES.map(t=>`<div class="list-item"><div><strong>${t.name}</strong><div class="muted">${t.desc}</div></div><span>${t.req(S)?'✅':'🔒'}</span></div>`).join('');
+}
+function openAdminPrompt() { showModal(`<h3>Admin Access</h3><input id="admin-pin" type="password" placeholder="PIN (1234)"><div class="row"><button class="btn blue sm" style="flex:1" onclick="closeModal()">Cancel</button><button class="btn sm" style="flex:1" onclick="checkAdmin()">Unlock</button></div>`); }
+function checkAdmin() { if($('admin-pin').value==='1234'){ closeModal(); showView('admin'); } else toast('Invalid PIN!'); }
+function adminGrant(c,g,t=0) { S.coins+=c; S.gems+=g; S.trophies+=t; save(); syncUI(); playSfx('win'); toast('Granted!'); }
+function adminUnlockAll() { S.owned=STORE.map(x=>x.id); save(); playSfx('win'); toast('All Store items unlocked!'); }
+function adminReset() { localStorage.removeItem('royalChessClashV2'); S=defState(); S.loggedIn=true; save(); syncUI(); toast('Data reset!'); }
+
+// === AUTO-MATCH ONLINE MULTIPLAYER (HIVEMQ MQTT) ===
+const BROKER = 'wss://broker.hivemq.com:8884/mqtt', LOBBY = 'royalchess/lobby/v1';
+let client=null, mmState='idle', myId='', oppId='', oppName='', matchId='', myColor='w', seekTm=null, waitTm=null, pendTm=null;
+function cleanupOnline(resign=false) {
+  clearInterval(seekTm); clearTimeout(waitTm); clearTimeout(pendTm);
+  if (client) {
+    if (resign && mmState==='matched' && oppId && !game.game_over()) try{ client.publish(`royalchess/match/${oppId}`, JSON.stringify({type:'RESIGN',matchId,from:myId})); }catch{}
+    try{ client.end(true); }catch{} client=null;
+  }
+  mmState='idle'; oppId=''; matchId='';
+}
+function startOnline() {
+  if (typeof mqtt==='undefined') return toast('MQTT unavailable (check internet)');
+  cleanupOnline(); myId='rc_'+Date.now().toString(36)+Math.random().toString(36).slice(2,6); mmState='searching';
+  showModal(`<div style="text-align:center;" class="col"><div class="spinner"></div><h3>Classic Chess (Online)</h3><p id="mm-st" class="muted">Connecting to HiveMQ lobby...</p><button class="btn coral sm" onclick="cleanupOnline();closeModal()">Cancel</button></div>`);
+  client = mqtt.connect(BROKER, { clientId:myId, clean:true, connectTimeout:8000, reconnectPeriod:0 });
+  const inbox = `royalchess/match/${myId}`;
+  client.on('connect', () => client.subscribe([LOBBY, inbox], err => {
+    if (err) return $('mm-st').textContent='Connection error.';
+    $('mm-st').textContent='Connected! Auto-matching opponent...';
+    const seek = () => { if(mmState==='searching' && client?.connected) client.publish(LOBBY, JSON.stringify({type:'SEEK',id:myId,name:S.name})); };
+    seek(); seekTm=setInterval(seek, 2200);
+    waitTm=setTimeout(()=>{ if(mmState==='searching' && $('mm-st')) $('mm-st').textContent='Searching for online opponent...'; }, 10000);
+  }));
+  client.on('error', ()=>{ if(mmState!=='matched' && $('mm-st')) $('mm-st').textContent='Broker connection failed.'; });
+  client.on('message', (topic, buf) => {
+    let m; try{ m=JSON.parse(buf.toString()); }catch{ return; }
+    if (!m || m.from===myId || m.id===myId) return;
+    if (topic===LOBBY && m.type==='SEEK' && mmState==='searching') {
+      if (myId > m.id) {
+        mmState='pending'; matchId=myId+'_'+m.id; oppId=m.id; oppName=m.name;
+        client.publish(`royalchess/match/${oppId}`, JSON.stringify({type:'INVITE',from:myId,name:S.name,matchId}));
+        clearTimeout(pendTm); pendTm=setTimeout(()=>{ if(mmState==='pending'){ mmState='searching'; matchId=''; oppId=''; } }, 2500);
+      } else client.publish(LOBBY, JSON.stringify({type:'SEEK',id:myId,name:S.name}));
+    } else if (topic===inbox) {
+      if (m.type==='INVITE' && mmState==='searching') {
+        mmState='matched'; matchId=m.matchId; oppId=m.from; oppName=m.name; myColor='b';
+        clearInterval(seekTm); clearTimeout(waitTm);
+        client.publish(`royalchess/match/${oppId}`, JSON.stringify({type:'ACCEPT',from:myId,name:S.name,matchId}));
+        closeModal(); startGame('online'); playSfx('check'); toast(`Matched vs ${oppName} (Black ♚)`);
+      } else if (m.type==='ACCEPT' && mmState==='pending' && m.matchId===matchId) {
+        mmState='matched'; oppName=m.name; myColor='w';
+        clearInterval(seekTm); clearTimeout(waitTm); clearTimeout(pendTm);
+        closeModal(); startGame('online'); playSfx('check'); toast(`Matched vs ${oppName} (White ♔)`);
+      } else if (m.type==='MOVE' && mmState==='matched' && m.matchId===matchId && !game.game_over() && game.turn()!==myColor) {
+        makeMove(m.fromSq, m.toSq, true);
+      } else if (m.type==='RESIGN' && mmState==='matched' && m.matchId===matchId && !resignedFlag) {
+        resignedFlag=true; renderBoard(); awardWin();
+        showModal(`<h2>Opponent Resigned</h2><p class="muted">${oppName} left. Victory is yours!</p><div class="gloss-pill" style="justify-content:center;">+150 🪙 &bull; +15 🏆</div><button class="btn" onclick="closeModal();startOnline()">New Match</button><button class="btn blue" onclick="closeModal();exitGame()">Lobby</button>`);
+      }
+    }
+  });
+}
+
+// === OFFICIAL CHESS.JS ENGINE, HINT & AI ===
+const GLYPH = { k:'♚', q:'♛', r:'♜', b:'♝', n:'♞', p:'♟' }, VAL = { p:10, n:30, b:30, r:50, q:90, k:900 };
+let game = new Chess(), sel = null, hints = [], lastMove = null, bestHint = null, capsW = [], capsB = [], gameMode = 'ai', resignedFlag = false;
+const sqName = (r, c) => 'abcdefgh'[c] + (8 - r);
+const sqRC = sq => [8 - parseInt(sq[1]), 'abcdefgh'.indexOf(sq[0])];
+
+function startGame(mode) {
+  gameMode = mode;
+  $('opp-name-lbl').textContent = mode==='ai' ? 'Royal Bot' : mode==='local' ? 'Player 2 (Black)' : oppName;
+  $('opp-av').textContent = mode==='ai' ? '🤖' : (oppName ? oppName[0].toUpperCase() : 'P2');
+  $('play-name-lbl').textContent = mode==='online' ? `${S.name} (${myColor==='w'?'White':'Black'})` : (mode==='local' ? 'Player 1 (White)' : S.name);
+  $('play-av').textContent = S.name[0].toUpperCase(); $('play-av').className = 'avatar ' + S.eqFrame;
+  $('btn-game-action').textContent = mode==='online' ? '🏳️' : '↻';
+  showView('game'); resetBoard();
+}
+function exitGame() { if(gameMode==='online') cleanupOnline(true); showView('home'); }
+function handleGameAction() { if(gameMode==='online'){ if(!game.game_over()&&!resignedFlag){cleanupOnline(true);showView('home');toast('Resigned');}else{cleanupOnline();startOnline();} } else resetBoard(); }
+function resetBoard() { game.reset(); sel=null; hints=[]; lastMove=null; bestHint=null; capsW=[]; capsB=[]; resignedFlag=false; renderBoard(); }
+
+function renderBoard() {
+  const el=$('board'); el.innerHTML=''; const b=game.board(), t=game.turn(), over=game.game_over()||resignedFlag, flip=gameMode==='online'&&myColor==='b';
+  $('turn-lbl').textContent = over ? 'Match Ended' : gameMode==='online' ? (t===myColor?'Your Turn':`${oppName}'s Turn`) : (t==='w'?"White's Turn":gameMode==='ai'?'Thinking...':"Black's Turn");
+  $('check-lbl').classList.toggle('hidden', !game.in_check() || over);
+  const rc = arr => arr.map(p=>`<span class="piece-${p.color}">${GLYPH[p.type]}</span>`).join('');
+  $('my-caps').innerHTML = rc(flip ? capsW : capsB); $('opp-caps').innerHTML = rc(flip ? capsB : capsW);
+
+  for(let dr=0;dr<8;dr++) for(let dc=0;dc<8;dc++) {
+    const r=flip?7-dr:dr, c=flip?7-dc:dc, id=sqName(r,c), p=b[r][c], sq=document.createElement('div');
+    const isSel=sel===id, isHint=hints.includes(id), isLast=lastMove&&(lastMove.from===id||lastMove.to===id), isBest=bestHint&&(bestHint.from===id||bestHint.to===id);
+    sq.className=`sq ${(r+c)%2===0?'light':'dark'}`+(isLast?' last':'')+(isSel?' sel':'')+(isBest?' best-hint':'')+(isHint?(p?' capture':' hint'):'');
+    if(p) {
+      const sp=document.createElement('span'); sp.className=`piece piece-${p.color}`; sp.textContent=GLYPH[p.type];
+      if(lastMove && lastMove.to===id) {
+        const [fr,fc]=sqRC(lastMove.from), [tr,tc]=sqRC(lastMove.to);
+        sp.style.setProperty('--gx', ((flip?tc-fc:fc-tc)*100)+'%');
+        sp.style.setProperty('--gy', ((flip?tr-fr:fr-tr)*100)+'%'); sp.classList.add('glide');
+      }
+      sq.appendChild(sp);
+    }
+    sq.onclick=()=>onSq(id); el.appendChild(sq);
+  }
+}
+
+function onSq(id) {
+  if(game.game_over() || resignedFlag || (gameMode==='ai'&&game.turn()==='b') || (gameMode==='online'&&game.turn()!==myColor)) return;
+  if(sel && hints.includes(id)) return makeMove(sel, id, false);
+  const p=game.get(id);
+  if(p && p.color===game.turn()) { sel=id; hints=game.moves({square:id,verbose:true}).map(m=>m.to); }
+  else { sel=null; hints=[]; }
+  renderBoard();
+}
+
+function makeMove(fromSq, toSq, remote=false) {
+  const mv = game.move({ from:fromSq, to:toSq, promotion:'q' }); if(!mv) return;
+  if(mv.captured) (mv.color==='w'?capsB:capsW).push({ color:mv.color==='w'?'b':'w', type:mv.captured });
+  lastMove={from:mv.from,to:mv.to}; sel=null; hints=[]; bestHint=null;
+  if(gameMode==='online' && !remote && client?.connected) client.publish(`royalchess/match/${oppId}`, JSON.stringify({type:'MOVE',matchId,from:myId,fromSq:mv.from,toSq:mv.to}));
+  renderBoard();
+  if(checkGameEnd()) return;
+  playSfx(game.in_check()?'check':mv.captured?'capture':'move');
+  if(gameMode==='ai' && game.turn()==='b') setTimeout(aiMove, 260);
+}
+
+function awardWin() { S.coins+=150; S.trophies+=15; S.wins++; S.pass+=10; if(S.pass>=30){S.pass-=30;S.level++;} save(); syncUI(); playSfx('win'); }
+function checkGameEnd() {
+  if(!game.game_over()) return false;
+  const chk=game.in_checkmate(), winner=game.turn()==='w'?'Black':'White';
+  const won=chk&&(gameMode==='ai'?winner==='White':gameMode==='online'?game.turn()!==myColor:true);
+  if(won) awardWin(); else playSfx('check');
+  const btn=gameMode==='online'?`<button class="btn" onclick="closeModal();cleanupOnline();startOnline()">New Match</button>`:`<button class="btn" onclick="closeModal();resetBoard()">Play Again</button>`;
+  showModal(`<h2>${chk?'Checkmate!':'Draw / Stalemate'}</h2><p class="muted">${chk?winner+' wins!':'Match ended in a draw.'}</p>${won?'<div class="gloss-pill" style="justify-content:center;">+150 🪙 &bull; +15 🏆 &bull; +10 Pass</div>':''}${btn}<button class="btn blue" onclick="closeModal();exitGame()">Lobby</button>`);
+  return true;
+}
+
+function evalBoard(side) {
+  let s=0, b=game.board();
+  for(let r=0;r<8;r++) for(let c=0;c<8;c++) { const p=b[r][c]; if(p){ const v=VAL[p.type]+(3.5-Math.abs(3.5-c))*0.4; s+=p.color===side?v:-v; } }
+  return s;
+}
+function bestMoveFor(side) {
+  const ms=game.moves({verbose:true}); if(!ms.length) return null;
+  let best=-1e9, pick=ms[0];
+  for(const m of ms) {
+    game.move(m);
+    if(game.in_checkmate()){ game.undo(); return m; }
+    const rs=game.moves({verbose:true});
+    let worst = rs.length ? 1e9 : 0;
+    for(const rm of rs){ game.move(rm); worst=Math.min(worst, game.in_checkmate()?-9999:evalBoard(side)); game.undo(); }
+    game.undo();
+    if(worst + Math.random()*0.3 > best){ best=worst; pick=m; }
+  }
+  return pick;
+}
+function aiMove() { const m=bestMoveFor('b'); if(m) makeMove(m.from, m.to, false); }
+function showBestHint() {
+  if(game.game_over() || resignedFlag || (gameMode==='ai'&&game.turn()==='b') || (gameMode==='online'&&game.turn()!==myColor)) return toast('Wait for your turn!');
+  const m=bestMoveFor(game.turn()); if(!m) return;
+  bestHint=m; sel=m.from; hints=game.moves({square:m.from,verbose:true}).map(x=>x.to); renderBoard(); playSfx('move'); toast(`Best move: ${m.from} → ${m.to}`);
+}
+
+initApp();
+</script>
+</body>
+</html>
