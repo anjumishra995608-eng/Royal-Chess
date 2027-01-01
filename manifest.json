@@ -1,6 +1,7 @@
 {
   "name": "Royal Chess",
   "short_name": "Royal Chess",
+  "description": "Luxurious monochrome strategy chess game with live online multiplayer, coins store, and leaderboard.",
   "start_url": "/Royal-Chess/",
   "scope": "/Royal-Chess/",
   "display": "standalone",
@@ -10,9 +11,15 @@
   "icons": [
     {
       "src": "icon.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
     }
   ]
 }
