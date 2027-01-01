@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Royal Chess</title>
+<script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+<style>
+  :root {
+    --bg: #0a0a0a; --card: #141414; --border: #2a2a2a; --txt: #f5f5f5; --muted: #888;
+    --sq-light: #e4e4e4; --sq-dark: #2c2c2c;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  body { background: var(--bg); color: var(--txt); min-height: 100vh; display: flex; justify-content: center; overflow-x: hidden; }
+  .app { width: 100%; max-width: 460px; min-height: 100vh; display: flex; flex-direction: column; padding: 14px; position: relative; }
+  .hidden { display: none !important; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px; margin-bottom: 12px; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .col { display: flex; flex-direction: column; gap: 10px; }
+  h1, h2, h3 { font-weight: 700; letter-spacing: -0.3px; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .btn {
+    background: #fff; color: #000; border: none; padding: 12px 16px; border-radius: 10px;
+    font-weight: 700; font-size: 14px; cursor: pointer; transition: 0.15s; text-align: center;
+  }
+  .btn:active { transform: scale(0.97); }
+  .btn.outline { background: transparent; color: #fff; border: 1px solid #444; }
+  .btn.sm { padding: 7px 12px; font-size: 12px; border-radius: 8px; }
+  input {
+    width: 100%; background: #0f0f0f; border: 1px solid #333; color: #fff;
+    padding: 11px 12px; border-radius: 10px; font-size: 14px; outline: none;
+  }
+  input:focus { border-color: #fff; }
+
+  /* Header & Avatar */
+  .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+  .wallet { display: flex; gap: 8px; font-size: 13px; font-weight: 700; }
+  .pill { background: #1c1c1c; border: 1px solid #333; padding: 5px 10px; border-radius: 20px; display: flex; align-items: center; gap: 5px; }
+  .avatar {
+    width: 42px; height: 42px; border-radius: 50%; background: #222; display: flex;
+    align-items: center; justify-content: center; font-weight: 800; font-size: 16px;
+  }
+  .frame-none { border: 2px solid #444; }
+  .frame-silver { border: 3px solid #d4d4d4; box-shadow: 0 0 10px rgba(255,255,255,0.25); }
+  .frame-crown { border: 3px double #fff; box-shadow: 0 0 14px rgba(255,255,255,0.45); }
+  .badge-tag { font-size: 11px; background: #fff; color: #000; padding: 2px 6px; border-radius: 6px; font-weight: 700; }
+
+  /* Menu Grid */
+  .menu-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+  .mode-btn {
+    background: var(--card); border: 1px solid var(--border); color: var(--txt); padding: 16px 12px;
+    border-radius: 14px; cursor: pointer; text-align: left; display: flex; flex-direction: column; gap: 6px; transition: 0.15s;
+  }
+  .mode-btn:hover { border-color: #666; }
+  .mode-icon { font-size: 22px; }
+  .mode-title { font-weight: 700; font-size: 14px; }
+
+  /* Chess Board & Themes */
+  .board-wrap { padding: 6px; background: #181818; border: 2px solid #333; border-radius: 12px; margin: 10px 0; }
+  .board-wrap.theme-noir { --sq-light: #777; --sq-dark: #161616; border-color: #555; }
+  .board-wrap.theme-ivory { --sq-light: #f7f7f7; --sq-dark: #444; border-color: #fff; }
+  .board-wrap.theme-slate { --sq-light: #c8c8c8; --sq-dark: #252525; }
+  .board { display: grid; grid-template-columns: repeat(8, 1fr); aspect-ratio: 1 / 1; border-radius: 6px; overflow: hidden; }
+  .sq {
+    display: flex; align-items: center; justify-content: center; font-size: clamp(24px, 7.5vw, 38px);
+    cursor: pointer; user-select: none; position: relative; transition: background 0.1s;
+  }
+  .sq.light { background: var(--sq-light); }
+  .sq.dark { background: var(--sq-dark); }
+  .sq.sel { box-shadow: inset 0 0 0 3px #fff; background: #5a5a5a !important; }
+  .sq.hint::after { content: ""; width: 26%; height: 26%; border-radius: 50%; background: rgba(255,255,255,0.55); border: 2px solid #000; }
+  .sq.capture { box-shadow: inset 0 0 0 3px #000, inset 0 0 0 5px #fff; }
+  .piece-w { color: #ffffff; text-shadow: 0 1px 2px #000, 0 0 3px #000; }
+  .piece-b { color: #0e0e0e; text-shadow: 0 0 2px #fff, 0 1px 1px rgba(255,255,255,0.7); }
+
+  /* Tabs, Lists, Spinner & Modals */
+  .tabs { display: flex; gap: 6px; margin-bottom: 12px; }
+  .tab { flex: 1; padding: 9px; background: #141414; border: 1px solid #2a2a2a; color: #888; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 13px; text-align: center; }
+  .tab.active { background: #fff; color: #000; border-color: #fff; }
+  .list-item { display: flex; justify-content: space-between; align-items: center; padding: 11px 0; border-bottom: 1px solid #222; }
+  .list-item:last-child { border-bottom: none; }
+  .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,0.82); display: flex; align-items: center; justify-content: center; padding: 18px; z-index: 50; }
+  .modal { background: #141414; border: 1px solid #3a3a3a; border-radius: 16px; padding: 20px; width: 100%; max-width: 360px; }
+  .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #fff; color: #000; padding: 9px 18px; border-radius: 20px; font-weight: 700; font-size: 13px; z-index: 99; box-shadow: 0 6px 20px rgba(0,0,0,0.6); }
+  .spinner { width: 28px; height: 28px; border: 3px solid #333; border-top-color: #fff; border-radius: 50%; animation: spin 0.8s linear infinite; margin: 4px auto; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- LOGIN VIEW -->
+  <div id="view-login" class="col" style="margin:auto 0; padding:20px 0;">
+    <div style="text-align:center; margin-bottom:16px;">
+      <div style="font-size:48px;">♔</div>
+      <h1 style="font-size:28px;">ROYAL CHESS</h1>
+      <p class="muted">Monochrome Strategy &bull; Precision Play</p>
+    </div>
+    <div class="card col">
+      <button class="btn" onclick="login('Guest')">Play as Guest</button>
+      <button class="btn outline" onclick="login('Google')">Continue with Google</button>
+      <div style="border-top:1px solid #262626; margin:4px 0;"></div>
+      <label class="muted">Mobile Number Login (OTP)</label>
+      <div class="row">
+        <input id="inp-phone" type="tel" placeholder="+91 98765 43210">
+        <button class="btn sm" onclick="sendOtp()">OTP</button>
+      </div>
+      <div id="otp-box" class="row hidden">
+        <input id="inp-otp" type="number" placeholder="Enter 4-digit OTP (e.g. 1234)">
+        <button class="btn sm" onclick="verifyOtp()">Verify</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MAIN SHELL -->
+  <div id="main-shell" class="hidden">
+    <div class="topbar">
+      <div class="row">
+        <div id="ui-avatar" class="avatar frame-none">R</div>
+        <div>
+          <div class="row" style="justify-content:flex-start; gap:6px;">
+            <strong id="ui-name" style="font-size:15px;">Player</strong>
+            <span id="ui-badge" class="badge-tag hidden">VIP</span>
+          </div>
+          <div class="muted" id="ui-sub">Trophies: 0 🏆</div>
+        </div>
+      </div>
+      <div class="wallet">
+        <div class="pill" title="Free Coins">🪙 <span id="ui-free">0</span></div>
+        <div class="pill" title="Premium Coins">💎 <span id="ui-prem">0</span></div>
+      </div>
+    </div>
+
+    <!-- HOME VIEW -->
+    <div id="view-home">
+      <div class="menu-grid">
+        <button class="mode-btn" onclick="startOnlineMatchmaking()">
+          <span class="mode-icon">🌐</span><span class="mode-title">Play Online</span><span class="muted">Auto-Match Live Opponent</span>
+        </button>
+        <button class="mode-btn" onclick="startGame('ai')">
+          <span class="mode-icon">🤖</span><span class="mode-title">Play vs AI</span><span class="muted">Smart Black & White Bot</span>
+        </button>
+        <button class="mode-btn" onclick="startGame('local')">
+          <span class="mode-icon">👥</span><span class="mode-title">Play Local</span><span class="muted">2 Players on 1 Device</span>
+        </button>
+        <button class="mode-btn" onclick="showView('store')">
+          <span class="mode-icon">🛍️</span><span class="mode-title">Royal Store</span><span class="muted">Themes, Frames & Badges</span>
+        </button>
+        <button class="mode-btn" onclick="showView('ranks')">
+          <span class="mode-icon">🏆</span><span class="mode-title">Leaderboard</span><span class="muted">Ranks & Trophies</span>
+        </button>
+        <button class="mode-btn" onclick="openAdminPrompt()">
+          <span class="mode-icon">🛡️</span><span class="mode-title">Admin Panel</span><span class="muted">PIN Protected</span>
+        </button>
+      </div>
+      <div class="card row">
+        <div><strong>Daily Reward</strong><div class="muted">Claim +100 Free Coins</div></div>
+        <button class="btn sm" onclick="claimDaily()">Claim</button>
+      </div>
+      <button class="btn outline" style="width:100%;" onclick="logout()">Sign Out</button>
+    </div>
+
+    <!-- GAME VIEW -->
+    <div id="view-game" class="hidden">
+      <div class="row" style="margin-bottom:6px;">
+        <button class="btn outline sm" onclick="exitGame()">← Back</button>
+        <div id="game-mode-lbl" style="font-weight:700; font-size:13px;">VS AI</div>
+        <button id="btn-game-action" class="btn outline sm" onclick="handleGameAction()">Restart</button>
+      </div>
+      <div class="card row" style="padding:10px 14px; margin-bottom:6px;">
+        <span id="turn-lbl" style="font-weight:700;">White's Turn</span>
+        <span id="check-lbl" class="badge-tag hidden">CHECK!</span>
+      </div>
+      <div id="board-wrap" class="board-wrap"><div id="board" class="board"></div></div>
+      <div class="row muted" style="font-size:12px; padding:4px 2px;">
+        <span id="online-pill"></span>
+        <span id="move-count">Moves: 0</span>
+      </div>
+    </div>
+
+    <!-- STORE VIEW -->
+    <div id="view-store" class="hidden">
+      <div class="row" style="margin-bottom:12px;">
+        <button class="btn outline sm" onclick="showView('home')">← Back</button>
+        <h2>Royal Store</h2><span></span>
+      </div>
+      <div class="tabs">
+        <div class="tab active" onclick="renderStore('theme', this)">Boards</div>
+        <div class="tab" onclick="renderStore('frame', this)">Frames</div>
+        <div class="tab" onclick="renderStore('badge', this)">Badges</div>
+      </div>
+      <div id="store-list" class="card"></div>
+    </div>
+
+    <!-- LEADERBOARD & TROPHIES VIEW -->
+    <div id="view-ranks" class="hidden">
+      <div class="row" style="margin-bottom:12px;">
+        <button class="btn outline sm" onclick="showView('home')">← Back</button>
+        <h2>Ranks & Trophies</h2><span></span>
+      </div>
+      <div class="tabs">
+        <div class="tab active" onclick="toggleRankTab('lb', this)">Leaderboard</div>
+        <div class="tab" onclick="toggleRankTab('tr', this)">Trophies</div>
+      </div>
+      <div id="ranks-list" class="card"></div>
+    </div>
+
+    <!-- ADMIN VIEW -->
+    <div id="view-admin" class="hidden">
+      <div class="row" style="margin-bottom:12px;">
+        <button class="btn outline sm" onclick="showView('home')">← Back</button>
+        <h2>Admin Panel</h2><span></span>
+      </div>
+      <div class="card col">
+        <h3>Wallet Controls</h3>
+        <div class="row">
+          <button class="btn sm" style="flex:1" onclick="adminGrant(500,0)">+500 🪙 Free</button>
+          <button class="btn sm" style="flex:1" onclick="adminGrant(0,100)">+100 💎 Prem</button>
+        </div>
+        <div class="row">
+          <button class="btn outline sm" style="flex:1" onclick="adminGrant(0,0,50)">+50 🏆 Trophies</button>
+          <button class="btn outline sm" style="flex:1" onclick="adminUnlockAll()">Unlock All Store</button>
+        </div>
+        <button class="btn outline sm" onclick="adminReset()">Reset Local Data</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL & TOAST -->
+<div id="modal-bg" class="modal-bg hidden"><div id="modal-body" class="modal col"></div></div>
+<div id="toast" class="toast hidden"></div>
+
+<script>
+// === DATA & STATE ===
+const STORE_ITEMS = [
+  { id: 'theme-slate', type: 'theme', name: 'Classic Slate', price: 0, curr: 'free', desc: 'Default monochrome grid' },
+  { id: 'theme-noir', type: 'theme', name: 'Obsidian Noir', price: 300, curr: 'free', desc: 'Deep charcoal stealth squares' },
+  { id: 'theme-ivory', type: 'theme', name: 'Royal Ivory', price: 50, curr: 'prem', desc: 'High-contrast pure white & onyx' },
+  { id: 'frame-none', type: 'frame', name: 'Minimal Ring', price: 0, curr: 'free', desc: 'Clean standard ring' },
+  { id: 'frame-silver', type: 'frame', name: 'Silver Halo', price: 250, curr: 'free', desc: 'Soft illuminated border' },
+  { id: 'frame-crown', type: 'frame', name: 'Monarch Aura', price: 80, curr: 'prem', desc: 'Double-ring royal glow' },
+  { id: 'badge-none', type: 'badge', name: 'No Badge', price: 0, curr: 'free', desc: 'Clean profile tag' },
+  { id: 'badge-gm', type: 'badge', name: 'GM', price: 400, curr: 'free', desc: 'Grandmaster tag' },
+  { id: 'badge-royal', type: 'badge', name: 'ROYAL', price: 60, curr: 'prem', desc: 'Exclusive Monarch badge' }
+];
+const TROPHIES = [
+  { id: 'first_win', name: 'First Blood', desc: 'Win your first chess match', req: s => s.wins >= 1 },
+  { id: 'rich', name: 'Coin Collector', desc: 'Hold 1,000+ Free Coins', req: s => s.free >= 1000 },
+  { id: 'stylist', name: 'Royal Collector', desc: 'Own 5+ Store items', req: s => s.owned.length >= 5 },
+  { id: 'veteran', name: 'Grand Tactician', desc: 'Earn 100+ Trophies', req: s => s.trophies >= 100 }
+];
+const defaultState = () => ({
+  loggedIn: false, name: 'Guest', free: 500, prem: 50, trophies: 20, wins: 0,
+  owned: ['theme-slate', 'frame-none', 'badge-none'],
+  eqTheme: 'theme-slate', eqFrame: 'frame-none', eqBadge: 'badge-none', lastDaily: ''
+});
+let S = JSON.parse(localStorage.getItem('royalChessV1') || 'null') || defaultState();
+const save = () => localStorage.setItem('royalChessV1', JSON.stringify(S));
+
+// === UI & AUTH ===
+const $ = id => document.getElementById(id);
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.classList.remove('hidden');
+  clearTimeout(t._tm); t._tm = setTimeout(() => t.classList.add('hidden'), 2400);
+}
+function showModal(html) { $('modal-body').innerHTML = html; $('modal-bg').classList.remove('hidden'); }
+function closeModal() { $('modal-bg').classList.add('hidden'); }
+
+function login(method) {
+  S.loggedIn = true;
+  S.name = method === 'Google' ? 'Alex Mercer' : method === 'OTP' ? 'Mobile King' : 'Guest_' + Math.floor(100+Math.random()*899);
+  save(); initApp(); toast('Welcome to Royal Chess!');
+}
+function sendOtp() {
+  if ($('inp-phone').value.trim().length < 6) return toast('Enter valid mobile number');
+  $('otp-box').classList.remove('hidden'); toast('OTP sent! (Use any 4 digits)');
+}
+function verifyOtp() {
+  if ($('inp-otp').value.trim().length < 4) return toast('Enter 4-digit OTP');
+  login('OTP');
+}
+function logout() { cleanupOnline(); S.loggedIn = false; save(); initApp(); }
+
+function initApp() {
+  $('view-login').classList.toggle('hidden', S.loggedIn);
+  $('main-shell').classList.toggle('hidden', !S.loggedIn);
+  if (S.loggedIn) { syncUI(); showView('home'); }
+}
+function syncUI() {
+  $('ui-name').textContent = S.name;
+  $('ui-avatar').textContent = S.name[0].toUpperCase();
+  $('ui-avatar').className = 'avatar ' + S.eqFrame;
+  const b = STORE_ITEMS.find(x => x.id === S.eqBadge);
+  $('ui-badge').textContent = b && b.id !== 'badge-none' ? b.name : '';
+  $('ui-badge').classList.toggle('hidden', !b || b.id === 'badge-none');
+  $('ui-sub').textContent = `Trophies: ${S.trophies} 🏆`;
+  $('ui-free').textContent = S.free;
+  $('ui-prem').textContent = S.prem;
+  $('board-wrap').className = 'board-wrap ' + S.eqTheme;
+}
+function showView(v) {
+  ['home','game','store','ranks','admin'].forEach(k => $('view-'+k).classList.add('hidden'));
+  $('view-'+v).classList.remove('hidden');
+  if (v === 'store') renderStore('theme', document.querySelector('#view-store .tab'));
+  if (v === 'ranks') toggleRankTab('lb', document.querySelector('#view-ranks .tab'));
+}
+function claimDaily() {
+  const today = new Date().toDateString();
+  if (S.lastDaily === today) return toast('Already claimed today!');
+  S.lastDaily = today; S.free += 100; save(); syncUI(); toast('+100 Free Coins claimed!');
+}
+
+// === AUTOMATIC ONLINE MATCHMAKING (MQTT OVER WEBSOCKET) ===
+const MQTT_BROKER = 'wss://broker.hivemq.com:8884/mqtt';
+const LOBBY_TOPIC = 'royalchess/lobby/v1';
+let mqttClient = null, mmState = 'idle', myPeerId = '', oppPeerId = '', oppName = '', matchId = '', myColor = 'w';
+let seekTimer = null, wait10sTimer = null, pendingTimer = null;
+
+function setMMStatus(text) { const el = $('mm-status'); if (el) el.textContent = text; }
+function cleanupOnline(sendResign = false) {
+  clearInterval(seekTimer); clearTimeout(wait10sTimer); clearTimeout(pendingTimer);
+  if (mqttClient) {
+    if (sendResign && mmState === 'matched' && oppPeerId && !gameOver) {
+      try { mqttClient.publish(`royalchess/match/${oppPeerId}`, JSON.stringify({ type: 'RESIGN', matchId, from: myPeerId })); } catch(e) {}
+    }
+    try { mqttClient.end(true); } catch(e) {}
+    mqttClient = null;
+  }
+  mmState = 'idle'; oppPeerId = ''; matchId = '';
+}
+function cancelMatchmaking() { cleanupOnline(); closeModal(); }
+
+function startOnlineMatchmaking() {
+  if (typeof mqtt === 'undefined') return toast('MQTT library unavailable. Check internet.');
+  cleanupOnline();
+  myPeerId = 'rc_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+  mmState = 'searching';
+
+  showModal(`
+    <div style="text-align:center;" class="col">
+      <div class="spinner"></div>
+      <h3>Play Online</h3>
+      <p id="mm-status" class="muted">Connecting to live matchmaking lobby...</p>
+      <button class="btn outline sm" onclick="cancelMatchmaking()">Cancel Search</button>
+    </div>
+  `);
+
+  mqttClient = mqtt.connect(MQTT_BROKER, { clientId: myPeerId, clean: true, connectTimeout: 8000, reconnectPeriod: 0 });
+  const myInbox = `royalchess/match/${myPeerId}`;
+
+  mqttClient.on('connect', () => {
+    mqttClient.subscribe([LOBBY_TOPIC, myInbox], err => {
+      if (err) { setMMStatus('Connection error. Please try again.'); return; }
+      setMMStatus('Connected! Looking for an online player...');
+      const broadcastSeek = () => {
+        if (mmState === 'searching' && mqttClient?.connected) {
+          mqttClient.publish(LOBBY_TOPIC, JSON.stringify({ type: 'SEEK', id: myPeerId, name: S.name }));
+        }
+      };
+      broadcastSeek();
+      seekTimer = setInterval(broadcastSeek, 2200);
+      wait10sTimer = setTimeout(() => {
+        if (mmState === 'searching') setMMStatus('Searching for online opponent...');
+      }, 10000);
+    });
+  });
+
+  mqttClient.on('error', () => { if (mmState !== 'matched') setMMStatus('Unable to reach online broker.'); });
+  mqttClient.on('message', (topic, buf) => {
+    let msg; try { msg = JSON.parse(buf.toString()); } catch { return; }
+    if (!msg || msg.from === myPeerId || msg.id === myPeerId) return;
+
+    if (topic === LOBBY_TOPIC && msg.type === 'SEEK' && mmState === 'searching') {
+      if (myPeerId > msg.id) {
+        // Tie-breaker: higher peerId initiates invite as White
+        mmState = 'pending';
+        const candidateMatch = myPeerId + '_' + msg.id;
+        matchId = candidateMatch; oppPeerId = msg.id; oppName = msg.name;
+        mqttClient.publish(`royalchess/match/${msg.id}`, JSON.stringify({
+          type: 'INVITE', from: myPeerId, name: S.name, matchId: candidateMatch
+        }));
+        clearTimeout(pendingTimer);
+        pendingTimer = setTimeout(() => {
+          if (mmState === 'pending') { mmState = 'searching'; matchId = ''; oppPeerId = ''; }
+        }, 2500);
+      } else {
+        // Re-announce presence so the higher peerId spots us immediately
+        mqttClient.publish(LOBBY_TOPIC, JSON.stringify({ type: 'SEEK', id: myPeerId, name: S.name }));
+      }
+    } else if (topic === myInbox) {
+      if (msg.type === 'INVITE' && mmState === 'searching') {
+        mmState = 'matched';
+        matchId = msg.matchId; oppPeerId = msg.from; oppName = msg.name; myColor = 'b';
+        clearInterval(seekTimer); clearTimeout(wait10sTimer);
+        mqttClient.publish(`royalchess/match/${oppPeerId}`, JSON.stringify({
+          type: 'ACCEPT', from: myPeerId, name: S.name, matchId
+        }));
+        enterOnlineTable();
+      } else if (msg.type === 'ACCEPT' && mmState === 'pending' && msg.matchId === matchId) {
+        mmState = 'matched';
+        myColor = 'w'; oppName = msg.name;
+        clearInterval(seekTimer); clearTimeout(wait10sTimer); clearTimeout(pendingTimer);
+        enterOnlineTable();
+      } else if (msg.type === 'MOVE' && mmState === 'matched' && msg.matchId === matchId) {
+        if (!gameOver && turn !== myColor) makeMove(msg.fr, msg.fc, msg.tr, msg.tc, true);
+      } else if (msg.type === 'RESIGN' && mmState === 'matched' && msg.matchId === matchId && !gameOver) {
+        onOpponentResigned();
+      }
+    }
+  });
+}
+
+function enterOnlineTable() {
+  closeModal();
+  startGame('online');
+  toast(`Matched vs ${oppName}! You play ${myColor === 'w' ? 'White ♔' : 'Black ♚'}`);
+}
+function onOpponentResigned() {
+  gameOver = true; renderBoard();
+  S.free += 150; S.trophies += 15; S.wins++; save(); syncUI();
+  showModal(`
+    <h2>Opponent Resigned</h2>
+    <p class="muted">${oppName} left the match. Victory is yours!</p>
+    <div class="pill" style="justify-content:center;">+150 🪙 &bull; +15 🏆</div>
+    <button class="btn" onclick="closeModal();startOnlineMatchmaking()">Find New Match</button>
+    <button class="btn outline" onclick="closeModal();exitGame()">Back to Menu</button>
+  `);
+}
+
+// === STORE, LEADERBOARD & ADMIN ===
+function renderStore(type, tabEl) {
+  if (tabEl) { document.querySelectorAll('#view-store .tab').forEach(t=>t.classList.remove('active')); tabEl.classList.add('active'); }
+  const items = STORE_ITEMS.filter(x => x.type === type);
+  $('store-list').innerHTML = items.map(it => {
+    const owned = S.owned.includes(it.id);
+    const eq = S['eq' + type[0].toUpperCase() + type.slice(1)] === it.id;
+    const btn = eq ? `<button class="btn outline sm" disabled>Equipped</button>`
+      : owned ? `<button class="btn sm" onclick="equipItem('${it.id}','${type}')">Equip</button>`
+      : `<button class="btn sm" onclick="buyItem('${it.id}')">${it.price} ${it.curr==='prem'?'💎':'🪙'}</button>`;
+    return `<div class="list-item"><div><strong>${it.name}</strong><div class="muted">${it.desc}</div></div>${btn}</div>`;
+  }).join('');
+}
+function buyItem(id) {
+  const it = STORE_ITEMS.find(x => x.id === id);
+  if (S[it.curr] < it.price) return toast(`Not enough ${it.curr==='prem'?'Premium':'Free'} coins!`);
+  S[it.curr] -= it.price; S.owned.push(id); equipItem(id, it.type); toast(`Purchased ${it.name}!`);
+}
+function equipItem(id, type) {
+  S['eq' + type[0].toUpperCase() + type.slice(1)] = id;
+  save(); syncUI(); renderStore(type);
+}
+function toggleRankTab(mode, tabEl) {
+  if (tabEl) { document.querySelectorAll('#view-ranks .tab').forEach(t=>t.classList.remove('active')); tabEl.classList.add('active'); }
+  if (mode === 'lb') {
+    const players = [
+      { name: 'Magnus_BW', trophies: 420 }, { name: 'NoirQueen', trophies: 310 },
+      { name: 'KasparovX', trophies: 185 }, { name: S.name + ' (You)', trophies: S.trophies }
+    ].sort((a,b) => b.trophies - a.trophies);
+    $('ranks-list').innerHTML = players.map((p,i) => `<div class="list-item"><span><strong>#${i+1}</strong> ${p.name}</span><span>${p.trophies} 🏆</span></div>`).join('');
+  } else {
+    $('ranks-list').innerHTML = TROPHIES.map(t => `<div class="list-item"><div><strong>${t.name}</strong><div class="muted">${t.desc}</div></div><span>${t.req(S)?'✅':'🔒'}</span></div>`).join('');
+  }
+}
+function openAdminPrompt() {
+  showModal(`
+    <h3>Admin Access</h3>
+    <input id="admin-pin" type="password" placeholder="Enter PIN (1234)">
+    <div class="row">
+      <button class="btn outline sm" style="flex:1" onclick="closeModal()">Cancel</button>
+      <button class="btn sm" style="flex:1" onclick="checkAdmin()">Unlock</button>
+    </div>
+  `);
+}
+function checkAdmin() {
+  if ($('admin-pin').value === '1234') { closeModal(); showView('admin'); }
+  else toast('Invalid PIN!');
+}
+function adminGrant(f, p, t=0) { S.free+=f; S.prem+=p; S.trophies+=t; save(); syncUI(); toast('Granted!'); }
+function adminUnlockAll() { S.owned = STORE_ITEMS.map(x=>x.id); save(); toast('All Store items unlocked!'); }
+function adminReset() { localStorage.removeItem('royalChessV1'); S = defaultState(); S.loggedIn = true; save(); syncUI(); toast('Data reset!'); }
+
+// === CHESS ENGINE & AI ===
+const GLYPH = { K:'♚', Q:'♛', R:'♜', B:'♝', N:'♞', P:'♟' };
+const VAL = { P:10, N:30, B:30, R:50, Q:90, K:900 };
+let board = [], turn = 'w', sel = null, hints = [], gameMode = 'ai', movesCnt = 0, gameOver = false;
+
+function startGame(mode) {
+  gameMode = mode;
+  $('game-mode-lbl').textContent = mode === 'ai' ? 'VS COMPUTER' : mode === 'local' ? 'LOCAL 2P' : `VS ${oppName.toUpperCase()}`;
+  $('btn-game-action').textContent = mode === 'online' ? 'Resign' : 'Restart';
+  $('online-pill').textContent = mode === 'online' ? `You: ${myColor === 'w' ? 'White ♔' : 'Black ♚'}` : '';
+  showView('game'); resetBoard();
+}
+function exitGame() {
+  if (gameMode === 'online') cleanupOnline(true);
+  showView('home');
+}
+function handleGameAction() {
+  if (gameMode === 'online') {
+    if (!gameOver) { cleanupOnline(true); showView('home'); toast('You resigned the match.'); }
+    else { cleanupOnline(); startOnlineMatchmaking(); }
+  } else resetBoard();
+}
+function resetBoard() {
+  const back = ['R','N','B','Q','K','B','N','R'];
+  board = Array.from({length:8}, (_, r) => Array.from({length:8}, (_, c) =>
+    r===0 ? 'b'+back[c] : r===1 ? 'bP' : r===6 ? 'wP' : r===7 ? 'w'+back[c] : ''
+  ));
+  turn = 'w'; sel = null; hints = []; movesCnt = 0; gameOver = false;
+  renderBoard();
+}
+function renderBoard() {
+  const el = $('board'); el.innerHTML = '';
+  const inChk = isInCheck(board, turn);
+  const flip = gameMode === 'online' && myColor === 'b';
+  if (gameOver) $('turn-lbl').textContent = 'Game Over';
+  else if (gameMode === 'online') $('turn-lbl').textContent = turn === myColor ? 'Your Turn' : `${oppName}'s Turn`;
+  else $('turn-lbl').textContent = turn === 'w' ? "White's Turn" : (gameMode === 'ai' ? 'AI Thinking...' : "Black's Turn");
+
+  $('check-lbl').classList.toggle('hidden', !inChk || gameOver);
+  $('move-count').textContent = `Moves: ${movesCnt}`;
+
+  for (let dr=0; dr<8; dr++) for (let dc=0; dc<8; dc++) {
+    const r = flip ? 7 - dr : dr, c = flip ? 7 - dc : dc;
+    const sq = document.createElement('div');
+    const isSel = sel && sel[0]===r && sel[1]===c;
+    const isHint = hints.some(h => h[0]===r && h[1]===c);
+    const p = board[r][c];
+    sq.className = `sq ${(r+c)%2===0?'light':'dark'}` + (isSel?' sel':'') + (isHint?(p?' capture':' hint'):'');
+    if (p) sq.innerHTML = `<span class="piece-${p[0]}">${GLYPH[p[1]]}</span>`;
+    sq.onclick = () => onSquareClick(r, c);
+    el.appendChild(sq);
+  }
+}
+function onSquareClick(r, c) {
+  if (gameOver || (gameMode === 'ai' && turn === 'b') || (gameMode === 'online' && turn !== myColor)) return;
+  const hit = hints.find(h => h[0]===r && h[1]===c);
+  if (sel && hit) { makeMove(sel[0], sel[1], r, c, false); return; }
+  const p = board[r][c];
+  if (p && p[0] === turn) { sel = [r, c]; hints = legalMoves(board, r, c); }
+  else { sel = null; hints = []; }
+  renderBoard();
+}
+function makeMove(fr, fc, tr, tc, isRemote = false) {
+  board = applyMove(board, fr, fc, tr, tc);
+  turn = turn === 'w' ? 'b' : 'w';
+  sel = null; hints = []; movesCnt++;
+  if (gameMode === 'online' && !isRemote && mqttClient?.connected) {
+    mqttClient.publish(`royalchess/match/${oppPeerId}`, JSON.stringify({
+      type: 'MOVE', matchId, from: myPeerId, fr, fc, tr, tc
+    }));
+  }
+  renderBoard();
+  if (checkGameEnd()) return;
+  if (gameMode === 'ai' && turn === 'b') setTimeout(aiMove, 260);
+}
+function applyMove(b, fr, fc, tr, tc) {
+  const nb = b.map(row => [...row]);
+  let p = nb[fr][fc];
+  if (p[1]==='P' && (tr===0 || tr===7)) p = p[0] + 'Q';
+  nb[tr][tc] = p; nb[fr][fc] = '';
+  return nb;
+}
+function rawMoves(b, r, c) {
+  const p = b[r][c]; if (!p) return [];
+  const col = p[0], t = p[1], m = [], inB = (x,y)=>x>=0&&x<8&&y>=0&&y<8;
+  const slide = dirs => dirs.forEach(([dr,dc]) => {
+    for (let k=1; k<8; k++) {
+      const nr=r+dr*k, nc=c+dc*k; if (!inB(nr,nc)) break;
+      if (!b[nr][nc]) m.push([nr,nc]); else { if (b[nr][nc][0]!==col) m.push([nr,nc]); break; }
+    }
+  });
+  if (t==='P') {
+    const dir = col==='w' ? -1 : 1, start = col==='w' ? 6 : 1;
+    if (inB(r+dir,c) && !b[r+dir][c]) { m.push([r+dir,c]); if (r===start && !b[r+2*dir][c]) m.push([r+2*dir,c]); }
+    [-1,1].forEach(dc => { if (inB(r+dir,c+dc) && b[r+dir][c+dc] && b[r+dir][c+dc][0]!==col) m.push([r+dir,c+dc]); });
+  } else if (t==='N') [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]].forEach(([dr,dc]) => {
+    if (inB(r+dr,c+dc) && (!b[r+dr][c+dc] || b[r+dr][c+dc][0]!==col)) m.push([r+dr,c+dc]);
+  });
+  else if (t==='K') for (let dr=-1;dr<=1;dr++) for (let dc=-1;dc<=1;dc++) {
+    if ((dr||dc) && inB(r+dr,c+dc) && (!b[r+dr][c+dc] || b[r+dr][c+dc][0]!==col)) m.push([r+dr,c+dc]);
+  }
+  else if (t==='R') slide([[1,0],[-1,0],[0,1],[0,-1]]);
+  else if (t==='B') slide([[1,1],[1,-1],[-1,1],[-1,-1]]);
+  else if (t==='Q') slide([[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]);
+  return m;
+}
+function isInCheck(b, col) {
+  let kr=-1, kc=-1;
+  for (let r=0;r<8;r++) for (let c=0;c<8;c++) if (b[r][c]===col+'K') { kr=r; kc=c; }
+  if (kr<0) return true;
+  const opp = col==='w'?'b':'w';
+  for (let r=0;r<8;r++) for (let c=0;c<8;c++) if (b[r][c][0]===opp)
+    if (rawMoves(b,r,c).some(m=>m[0]===kr&&m[1]===kc)) return true;
+  return false;
+}
+function legalMoves(b, r, c) {
+  const col = b[r][c][0];
+  return rawMoves(b,r,c).filter(([tr,tc]) => !isInCheck(applyMove(b,r,c,tr,tc), col));
+}
+function allMoves(b, col) {
+  const list = [];
+  for (let r=0;r<8;r++) for (let c=0;c<8;c++) if (b[r][c][0]===col)
+    legalMoves(b,r,c).forEach(([tr,tc]) => list.push([r,c,tr,tc]));
+  return list;
+}
+function checkGameEnd() {
+  if (allMoves(board, turn).length > 0) return false;
+  gameOver = true; renderBoard();
+  const chk = isInCheck(board, turn);
+  const winner = chk ? (turn==='w'?'Black':'White') : 'Draw';
+  const playerWon = chk && (gameMode==='ai' ? winner==='White' : gameMode==='online' ? turn!==myColor : true);
+  if (playerWon) { S.free += 150; S.trophies += 15; S.wins++; save(); syncUI(); }
+  const replayBtn = gameMode==='online'
+    ? `<button class="btn" onclick="closeModal();cleanupOnline();startOnlineMatchmaking()">New Match</button>`
+    : `<button class="btn" onclick="closeModal();resetBoard()">Play Again</button>`;
+  showModal(`
+    <h2>${chk ? 'Checkmate!' : 'Stalemate'}</h2>
+    <p class="muted">${chk ? winner + ' wins the match!' : 'Match ended in a draw.'}</p>
+    ${playerWon ? '<div class="pill" style="justify-content:center;">+150 🪙 &bull; +15 🏆</div>' : ''}
+    ${replayBtn}
+    <button class="btn outline" onclick="closeModal();exitGame()">Back to Menu</button>
+  `);
+  return true;
+}
+function evalBoard(b) {
+  let score = 0;
+  for (let r=0;r<8;r++) for (let c=0;c<8;c++) if (b[r][c]) {
+    const v = VAL[b[r][c][1]] + (3.5-Math.abs(3.5-c))*0.4;
+    score += b[r][c][0]==='b' ? v : -v;
+  }
+  return score;
+}
+function aiMove() {
+  const moves = allMoves(board, 'b');
+  if (!moves.length) return;
+  let best = -1e9, pick = moves[0];
+  for (const m of moves) {
+    const b1 = applyMove(board, ...m);
+    const replies = allMoves(b1, 'w');
+    let worstReply = replies.length ? 1e9 : (isInCheck(b1,'w') ? 9999 : 0);
+    for (const rm of replies) worstReply = Math.min(worstReply, evalBoard(applyMove(b1, ...rm)));
+    const score = worstReply + (Math.random()*0.4);
+    if (score > best) { best = score; pick = m; }
+  }
+  makeMove(...pick, false);
+}
+
+initApp();
+</script>
+</body>
+</html>
